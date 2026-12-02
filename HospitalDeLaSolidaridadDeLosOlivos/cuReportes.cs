@@ -1,35 +1,58 @@
 ﻿using System;
+using System.ComponentModel;
+using System.Drawing;
 using System.Windows.Forms;
 
 namespace HospitalDeLaSolidaridadDeLosOlivos
 {
-    public partial class cuReportes : UserControl
+    // Módulo de reportes (RF-07). Se arma por código, sin diseñador, para no depender de archivos .Designer
+    [DesignerCategory("Code")]
+    public class cuReportes : UserControl
     {
-        private readonly HospitalService servicio = new HospitalService();
+        private const int UmbralStockBajo = 20;
+
+        private readonly ReporteService reportes = new ReporteService(ConexionBDManager.ObtenerInstancia());
+        private readonly TextBox txtReporte = new TextBox();
+        private readonly Button btnActualizar = new Button();
 
         public cuReportes()
         {
-            InitializeComponent();
+            btnActualizar.Text = "Actualizar reporte";
+            btnActualizar.Dock = DockStyle.Top;
+            btnActualizar.Height = 45;
+            btnActualizar.Font = new Font("Arial", 11F);
+            btnActualizar.Click += btnActualizar_Click;
 
-            btnReporte_Actualizar.Click += btnReporte_Actualizar_Click;
             txtReporte.Multiline = true;
             txtReporte.ReadOnly = true;
             txtReporte.ScrollBars = ScrollBars.Vertical;
+            txtReporte.Dock = DockStyle.Fill;
+            txtReporte.Font = new Font("Consolas", 11F);
+            txtReporte.BackColor = Color.White;
 
             Controls.Add(txtReporte);
-            Controls.Add(btnReporte_Actualizar);
+            Controls.Add(btnActualizar);
+            Dock = DockStyle.Fill;
 
-            MostrarReporte();
+            Actualizar();
         }
 
-        private void MostrarReporte()
+        private void btnActualizar_Click(object sender, EventArgs e)
         {
-            txtReporte.Text = servicio.GenerarReporte();
+            Actualizar();
         }
 
-        private void btnReporte_Actualizar_Click(object sender, EventArgs e)
+        private void Actualizar()
         {
-            MostrarReporte();
+            try
+            {
+                txtReporte.Text = reportes.GenerarResumen(UmbralStockBajo);
+            }
+            catch (Exception)
+            {
+                MessageBox.Show("No se pudo generar el reporte.", "Reportes",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
     }
 }

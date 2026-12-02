@@ -1,181 +1,150 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace HospitalDeLaSolidaridadDeLosOlivos
 {
+    // Capa de servicio: concentra las reglas de negocio del hospital (duplicados, horarios,
+    // stock, estados de las citas) y guarda los cambios. Los formularios solo llaman a este
+    // servicio y muestran el resultado (principio SRP). Depende de IRepositorioHospital (principio DIP).
     public class HospitalService
     {
-        private readonly List<Paciente> pacientes;
-        private readonly List<PersonalSalud> personal;
-        private readonly List<Medicamento> medicamentos;
-        private readonly List<CitaMedica> citas;
-        public const int STOCK_BAJO = 10;
+        private readonly IRepositorioHospital repositorio;
 
-        public HospitalService()
-            : this(ConexionBDManager.ObtenerInstancia().Pacientes,
-                   ConexionBDManager.ObtenerInstancia().Personal,
-                   ConexionBDManager.ObtenerInstancia().Medicamentos,
-                   ConexionBDManager.ObtenerInstancia().Citas)
-        { }
-
-        public HospitalService(List<Paciente> pacientes, List<PersonalSalud> personal,
-                               List<Medicamento> medicamentos, List<CitaMedica> citas)
+        public HospitalService(IRepositorioHospital repositorio)
         {
-            this.pacientes = pacientes;
-            this.personal = personal;
-            this.medicamentos = medicamentos;
-            this.citas = citas;
-        }
-
-        public HospitalService(
-            List<Paciente> pacientes,
-            List<PersonalSalud> personal,
-            List<CitaMedica> citas)
-        {
-            this.pacientes = pacientes;
-            this.personal = personal;
-            this.citas = citas;
-        }
-
-        public IReadOnlyList<Paciente> Pacientes
-        {
-            get { return pacientes; }
-        }
-
-        // PACIENTES
-        public void RegistrarPaciente(Paciente nuevo)
-        {
-            if (nuevo == null)
+            if (repositorio == null)
             {
-                throw new ArgumentException("El paciente es obligatorio.");
+                throw new ArgumentNullException("repositorio");
             }
-            nuevo.RegistrarDatos();
-
-            if (pacientes.Any(p => p.IdPersona == nuevo.IdPersona
-                                || p.DniHash == nuevo.DniHash
-                                || p.NumeroHistoriaClinica == nuevo.NumeroHistoriaClinica))
-            {
-                throw new InvalidOperationException(
-                    "Ya existe un paciente con ese DNI, id o historia clínica.");
-            }
-            pacientes.Add(nuevo);
+            this.repositorio = repositorio;
         }
 
-        public List<Paciente> BuscarPacientes(string criterio)
+        // ---------- PACIENTES (RF-01, RF-02) ----------
+        public Paciente RegistrarPaciente(string nombre, string dni, string telefono,
+                                          DateTime nacimiento, string sangre)
         {
-            if (string.IsNullOrWhiteSpace(criterio))
-            {
-                return pacientes.OrderBy(p => p.IdPersona).ToList();
-            }
+            int n = SiguienteNumero(repositorio.Pacientes.Select(x => x.IdPersona));
+            Paciente paciente = new Paciente(FormatoId("PC", n), nombre, dni, telefono,
+                                             FormatoId("HC", n), nacimiento, sangre);
 
-            string t = criterio.Trim().ToLower();
-            return pacientes
-                .Where(p => p.Nombre.ToLower().Contains(t)
-                         || p.NumeroHistoriaClinica.ToLower().Contains(t)
-                         || p.IdPersona.ToLower().Contains(t)
-                         || p.CoincideDni(t))
-                .OrderBy(p => p.IdPersona)
-                .ToList();
+            if (repositorio.Pacientes.Any(x => x.Dni == paciente.Dni))
+            {
+                throw new ArgumentException("Ya existe un paciente con ese DNI.");
+            }
+            repositorio.Pacientes.Add(paciente);
+            repositorio.Guardar();
+            return paciente;
         }
 
         public void EliminarPaciente(string id)
         {
-            Paciente p = pacientes.FirstOrDefault(x => x.IdPersona == id);
-            if (p == null)
+            if (repositorio.Citas.Any(c => c.Paciente.IdPersona == id && c.Estado == "Pendiente"))
             {
-                throw new InvalidOperationException("No se encontró el paciente.");
+                throw new ArgumentException("El paciente tiene citas pendientes. Cancélelas primero.");
             }
-            if (p.ConsultarHistorial().Count > 0)
-            {
-                throw new InvalidOperationException(
-                    "No se puede eliminar un paciente con atenciones registradas, la historia clínica debe conservarse.");
-            }
-            if (citas.Any(c => c.Paciente.IdPersona == id))
-            {
-                throw new InvalidOperationException(
-                    "No se puede eliminar un paciente que tiene citas registradas.");
-            }
-            pacientes.Remove(p);
+            // se quitan también las citas ya cerradas de ese paciente para no dejar registros huérfanos
+            repositorio.Citas.RemoveAll(c => c.Paciente.IdPersona == id);
+            repositorio.Pacientes.RemoveAll(p => p.IdPersona == id);
+            repositorio.Guardar();
         }
 
-        private int SiguienteNumeroPaciente()
+        public List<Paciente> BuscarPacientes(string texto)
         {
-            return pacientes.Count == 0 ? 1 : pacientes.Max(x => int.Parse(x.IdPersona.Substring(3))) + 1;
+            string criterio = (texto ?? "").Trim().ToLower();
+            return repositorio.Pacientes
+                .Where(p => p.Nombre.ToLower().Contains(criterio)
+                         || p.NumeroHistoriaClinica.ToLower().Contains(criterio))
+                .OrderBy(p => p.Nombre)
+                .ToList();
         }
 
-        public string SiguienteIdPaciente()
+        // ---------- PERSONAL DE SALUD (RF-04) ----------
+        public PersonalSalud RegistrarPersonal(string nombre, string dni, string telefono,
+                                               string cmp, string especialidad)
         {
-            return $"PC-{SiguienteNumeroPaciente():0000}";
-        }
+            int n = SiguienteNumero(repositorio.Personal.Select(x => x.IdPersona));
+            PersonalSalud personal = new PersonalSalud(FormatoId("PS", n), nombre, dni, telefono, cmp, especialidad);
 
-        public string SiguienteHistoriaClinica()
-        {
-            return $"HC-{SiguienteNumeroPaciente():0000}";
-        }
-
-        // PERSONAL
-        public void RegistrarPersonal(PersonalSalud nuevo)
-        {
-            if (nuevo == null)
+            if (repositorio.Personal.Any(x => x.Dni == personal.Dni))
             {
-                throw new ArgumentException("El profesional es obligatorio.");
+                throw new ArgumentException("Ya existe personal con ese DNI.");
             }
-            if (personal.Any(p => p.IdPersona == nuevo.IdPersona
-                               || p.DniHash == nuevo.DniHash
-                               || p.ColegiaturaCMP == nuevo.ColegiaturaCMP))
-            {
-                throw new InvalidOperationException(
-                    "Ya existe personal con ese DNI, id o colegiatura.");
-            }
-            personal.Add(nuevo);
+            repositorio.Personal.Add(personal);
+            repositorio.Guardar();
+            return personal;
         }
 
         public void EliminarPersonal(string id)
         {
-            PersonalSalud p = personal.FirstOrDefault(x => x.IdPersona == id);
-            if (p == null)
+            if (repositorio.Citas.Any(c => c.Medico.IdPersona == id && c.Estado == "Pendiente"))
             {
-                throw new InvalidOperationException("No se encontró el profesional.");
+                throw new ArgumentException("El profesional tiene citas pendientes. Cancélelas primero.");
             }
-            if (citas.Any(c => c.Medico.IdPersona == id))
-            {
-                throw new InvalidOperationException(
-                    "No se puede eliminar un profesional que tiene citas registradas.");
-            }
-            personal.Remove(p);
+            repositorio.Citas.RemoveAll(c => c.Medico.IdPersona == id);
+            repositorio.Personal.RemoveAll(p => p.IdPersona == id);
+            repositorio.Guardar();
         }
 
-        // CITAS
-        public bool ExisteChoque(PersonalSalud medico, DateTime fecha, string idIgnorar)
+        // ---------- MEDICAMENTOS (RF-05) ----------
+        public Medicamento RegistrarMedicamento(string nombre, int stock)
         {
-            return citas.Any(c => c.IdCita != idIgnorar
-                               && c.Estado != "Cancelada"
-                               && c.Medico.IdPersona == medico.IdPersona
-                               && c.FechaHora == fecha);
+            int n = SiguienteNumero(repositorio.Medicamentos.Select(x => x.IdMedicamento));
+            Medicamento medicamento = new Medicamento(FormatoId("MD", n), nombre, stock);
+
+            if (repositorio.Medicamentos.Any(x => x.NombreComercial.ToLower() == medicamento.NombreComercial.ToLower()))
+            {
+                throw new ArgumentException("Ya existe un medicamento con el mismo nombre.");
+            }
+            repositorio.Medicamentos.Add(medicamento);
+            repositorio.Guardar();
+            return medicamento;
         }
 
-        public void RegistrarCita(CitaMedica cita)
+        public void AjustarStock(string id, int cantidad)
         {
-            if (cita == null)
+            Medicamento medicamento = repositorio.Medicamentos.FirstOrDefault(m => m.IdMedicamento == id);
+            if (medicamento == null)
             {
-                throw new ArgumentException("La cita es obligatoria.");
+                throw new ArgumentException("No se encontró el medicamento.");
             }
-            if (!pacientes.Contains(cita.Paciente))
+            medicamento.ActualizarStock(cantidad);   // lanza error si el stock no alcanza
+            repositorio.Guardar();
+        }
+
+        public void EliminarMedicamento(string id)
+        {
+            repositorio.Medicamentos.RemoveAll(m => m.IdMedicamento == id);
+            repositorio.Guardar();
+        }
+
+        // ---------- CITAS (RF-03) ----------
+        public CitaMedica AgendarCita(string tipo, Paciente paciente, PersonalSalud medico,
+                                      DateTime fechaHora, string motivo)
+        {
+            if (paciente == null)
             {
-                throw new InvalidOperationException("El paciente seleccionado no existe.");
+                throw new ArgumentException("Seleccione un paciente.");
             }
-            if (!personal.Contains(cita.Medico))
+            if (medico == null)
             {
-                throw new InvalidOperationException("El profesional seleccionado no existe.");
+                throw new ArgumentException("Seleccione un profesional de salud.");
             }
-            if (ExisteChoque(cita.Medico, cita.FechaHora, cita.IdCita))
+            if (string.IsNullOrWhiteSpace(tipo))
             {
-                throw new InvalidOperationException(
-                    "El profesional ya tiene una cita en ese horario.");
+                throw new ArgumentException("Seleccione el tipo de cita.");
             }
-            citas.Add(cita);
+
+            int n = SiguienteNumero(repositorio.Citas.Select(x => x.IdCita));
+            CitaMedica cita = CitaFactory.CrearCita(tipo, FormatoId("CT", n), paciente, medico, fechaHora, motivo);
+
+            if (ExisteChoque(medico, cita.FechaHora, cita.IdCita))
+            {
+                throw new ArgumentException("El profesional ya tiene una cita en ese horario.");
+            }
+            repositorio.Citas.Add(cita);
+            repositorio.Guardar();
+            return cita;
         }
 
         public void ReprogramarCita(CitaMedica cita, DateTime nuevaFecha)
@@ -187,90 +156,92 @@ namespace HospitalDeLaSolidaridadDeLosOlivos
             DateTime nueva = CitaMedica.NormalizarFecha(nuevaFecha);
             if (ExisteChoque(cita.Medico, nueva, cita.IdCita))
             {
-                throw new InvalidOperationException(
-                    "El profesional ya tiene una cita en ese horario.");
+                throw new ArgumentException("El profesional ya tiene una cita en ese horario.");
             }
             cita.Reprogramar(nueva);
+            repositorio.Guardar();
         }
 
-        // REPORTES
-        public string ReporteCitas()
+        public void CancelarCita(CitaMedica cita)
         {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("CITAS POR ESTADO");
-            foreach (string estado in new[] { "Pendiente", "Atendida", "Cancelada" })
+            if (cita == null)
             {
-                sb.AppendLine("  " + estado.PadRight(12) + citas.Count(c => c.Estado == estado));
+                throw new ArgumentException("Seleccione una cita.");
             }
-            sb.AppendLine("  " + "Total".PadRight(12) + citas.Count);
-            sb.AppendLine();
-
-            sb.AppendLine("CITAS PENDIENTES (por fecha)");
-            List<CitaMedica> pendientes = citas
-                .Where(c => c.Estado == "Pendiente")
-                .OrderBy(c => c.FechaHora)
-                .ToList();
-            if (pendientes.Count == 0)
-            {
-                sb.AppendLine("  No hay citas pendientes.");
-            }
-            foreach (CitaMedica c in pendientes)
-            {
-                sb.AppendLine("  " + c.FechaHora.ToString("dd/MM/yyyy HH:mm") + "  "
-                              + c.Paciente.Nombre + " con " + c.Medico.Nombre
-                              + " (" + c.ObtenerModalidad() + ")");
-            }
-            return sb.ToString();
+            cita.CancelarCita();
+            repositorio.Guardar();
         }
 
-        public string ReporteAtenciones()
+        // Devuelve false si la cita no estaba pendiente
+        public bool ConfirmarCita(CitaMedica cita)
         {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("ATENCIONES REGISTRADAS (más recientes primero)");
-
-            var atenciones = pacientes
-                .SelectMany(p => p.ConsultarHistorial().Select(a => new { Paciente = p, Atencion = a }))
-                .OrderByDescending(x => x.Atencion.FechaAtencion)
-                .ToList();
-
-            if (atenciones.Count == 0)
+            if (cita == null)
             {
-                sb.AppendLine("  No hay atenciones registradas.");
+                throw new ArgumentException("Seleccione una cita.");
             }
-            foreach (var x in atenciones)
+            bool confirmada = cita.ConfirmarCita();
+            if (confirmada)
             {
-                sb.AppendLine("  " + x.Atencion.FechaAtencion.ToString("dd/MM/yyyy") + "  "
-                              + x.Paciente.Nombre + " - " + x.Atencion.Diagnostico
-                              + " (" + x.Atencion.ResumenReceta() + ")");
+                repositorio.Guardar();
             }
-            sb.AppendLine("  " + "Total".PadRight(12) + atenciones.Count);
-            return sb.ToString();
+            return confirmada;
         }
 
-        public string ReporteMedicamentos()
+        public bool ExisteChoque(PersonalSalud medico, DateTime fecha, string idIgnorar)
         {
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine("DISPONIBILIDAD DE MEDICAMENTOS");
-            foreach (Medicamento m in medicamentos.OrderBy(x => x.NombreComercial))
-            {
-                string estado = !m.VerificarDisponibilidad() ? "AGOTADO"
-                              : m.StockDisponible <= STOCK_BAJO ? "STOCK BAJO"
-                              : "Disponible";
-                sb.AppendLine("  " + m.NombreComercial.PadRight(26)
-                              + m.StockDisponible.ToString().PadLeft(5) + "   " + estado);
-            }
-            sb.AppendLine();
-            sb.AppendLine("  Agotados    " + medicamentos.Count(m => !m.VerificarDisponibilidad()));
-            sb.AppendLine("  Stock bajo  " + medicamentos.Count(m => m.VerificarDisponibilidad()
-                                                                 && m.StockDisponible <= STOCK_BAJO));
-            return sb.ToString();
+            return repositorio.Citas.Any(c => c.IdCita != idIgnorar
+                                           && c.Estado != "Cancelada"
+                                           && c.Medico.IdPersona == medico.IdPersona
+                                           && c.FechaHora == fecha);
         }
 
-        public string GenerarReporte()
+        // ---------- ATENCIONES (RF-06) ----------
+        public AtencionMedica RegistrarAtencion(Paciente paciente, string diagnostico, string tratamiento)
         {
-            return ReporteCitas() + Environment.NewLine
-                 + ReporteAtenciones() + Environment.NewLine
-                 + ReporteMedicamentos();
+            if (paciente == null)
+            {
+                throw new ArgumentException("Seleccione un paciente.");
+            }
+            int n = SiguienteNumero(repositorio.Pacientes
+                .SelectMany(p => p.ConsultarHistorial())
+                .Select(a => a.IdAtencion));
+
+            AtencionMedica atencion = new AtencionMedica(FormatoId("AT", n), diagnostico, tratamiento, DateTime.Now);
+            paciente.AgregarAtencion(atencion);
+            repositorio.Guardar();
+            return atencion;
+        }
+
+        public void RegistrarDiagnostico(AtencionMedica atencion, string diagnostico)
+        {
+            if (atencion == null)
+            {
+                throw new ArgumentException("Seleccione una atención.");
+            }
+            atencion.RegistrarDiagnostico(diagnostico);
+            repositorio.Guardar();
+        }
+
+        public void Recetar(AtencionMedica atencion, Medicamento medicamento, int cantidad)
+        {
+            if (atencion == null)
+            {
+                throw new ArgumentException("Seleccione una atención.");
+            }
+            atencion.GenerarReceta(medicamento, cantidad);   // descuenta el stock
+            repositorio.Guardar();
+        }
+
+        // ---------- AUXILIARES ----------
+        // Siguiente número correlativo a partir de ids con formato "XX-0001"
+        private static int SiguienteNumero(IEnumerable<string> ids)
+        {
+            return ids.Select(i => int.Parse(i.Substring(3))).DefaultIfEmpty(0).Max() + 1;
+        }
+
+        private static string FormatoId(string prefijo, int numero)
+        {
+            return prefijo + "-" + numero.ToString("0000");
         }
     }
 }

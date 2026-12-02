@@ -46,6 +46,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="ArchivosTxt.cs" />
     <Compile Include="AtencionMedica.cs" />
     <Compile Include="CitaFactory.cs" />
     <Compile Include="CitaMedica.cs" />
@@ -82,27 +83,22 @@
     <Compile Include="cuPersonal.Designer.cs">
       <DependentUpon>cuPersonal.cs</DependentUpon>
     </Compile>
-    <Compile Include="cuReportes.cs">
-      <SubType>UserControl</SubType>
-    </Compile>
-    <Compile Include="cuReportes.Designer.cs">
-      <DependentUpon>cuReportes.cs</DependentUpon>
-    </Compile>
+    <Compile Include="cuReportes.cs" />
     <Compile Include="Form1.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Form1.Designer.cs">
       <DependentUpon>Form1.cs</DependentUpon>
     </Compile>
-    <Compile Include="Hospital.cs" />
     <Compile Include="HospitalService.cs" />
+    <Compile Include="IRepositorioHospital.cs" />
     <Compile Include="Medicamento.cs" />
     <Compile Include="Paciente.cs" />
     <Compile Include="Persona.cs" />
     <Compile Include="PersonalSalud.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="ReporteService.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="RepositorioTxt.cs" />
     <EmbeddedResource Include="cuAtencion.resx">
       <DependentUpon>cuAtencion.cs</DependentUpon>
     </EmbeddedResource>
@@ -117,9 +113,6 @@
     </EmbeddedResource>
     <EmbeddedResource Include="cuPersonal.resx">
       <DependentUpon>cuPersonal.cs</DependentUpon>
-    </EmbeddedResource>
-    <EmbeddedResource Include="cuReportes.resx">
-      <DependentUpon>cuReportes.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Form1.resx">
       <DependentUpon>Form1.cs</DependentUpon>
